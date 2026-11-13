@@ -344,6 +344,23 @@ export const getListeningEntriesPage = async (
   }
 }
 
+export const getAllListeningEntries = async (id) => {
+  const entries = []
+  const batchSize = 100
+  let cursor = null
+
+  while (true) {
+    const constraints = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')]
+    if (cursor) constraints.push(startAfter(cursor))
+    constraints.push(limit(batchSize))
+
+    const snapshot = await getDocs(query(entriesCol(id), ...constraints))
+    entries.push(...snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() })))
+    if (snapshot.docs.length < batchSize) return entries
+    cursor = snapshot.docs[snapshot.docs.length - 1]
+  }
+}
+
 const countListeningEntries = async (id, ...constraints) => {
   const result = await getCountFromServer(query(entriesCol(id), ...constraints))
   return result.data().count
