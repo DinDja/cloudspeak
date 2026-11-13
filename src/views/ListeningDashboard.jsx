@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ClipboardCopy, Edit2, MessageCircle, Plus, Sprout, Trash2, Users, Vote } from 'lucide-react'
+import { ArrowUpRight, Check, ClipboardCopy, Download, Edit2, MessageCircle, Plus, Sprout, Trash2, Users, Vote } from 'lucide-react'
 import Modal from '../components/ui/Modal'
 import WorkspaceShell from '../components/ui/WorkspaceShell'
 import SCHOOL_UNITS from '../data/schoolUnits.json'
@@ -25,6 +25,7 @@ import {
   updateListeningCollaborators,
   updateListeningForm,
 } from '../lib/firebaseListening'
+import { downloadListeningResultsPdf } from '../lib/listeningResultsPdf'
 
 const INITIAL_TITLE = 'Mapa de Vozes — Jornada Pedagógica 2027'
 const INITIAL_INTRODUCTION = 'A Jornada começa antes do encontro: com as perguntas que atravessam o cotidiano de cada escola. Deixe uma ideia para construirmos esse caminho juntos.'
@@ -161,6 +162,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
     hasTitles: true,
   })))
   const [saving, setSaving] = useState(false)
+  const [resultsDownloading, setResultsDownloading] = useState(false)
   const [actionError, setActionError] = useState('')
   const [entries, setEntries] = useState([])
   const [entriesLoading, setEntriesLoading] = useState(false)
@@ -566,6 +568,20 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
       }
     }
 
+  const downloadResults = async (form) => {
+    if (!form || resultsDownloading) return
+    setActionError('')
+    setResultsDownloading(true)
+    try {
+      await downloadListeningResultsPdf(form)
+    } catch (error) {
+      console.error('downloadListeningResultsPdf failed', error)
+      setActionError('Não foi possível gerar o PDF dos resultados desta escuta.')
+    } finally {
+      setResultsDownloading(false)
+    }
+  }
+
     const requestDeleteForm = (formId) => {
       setFormToDelete(formId)
       setDeleteConfirmOpen(true)
@@ -842,13 +858,23 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                     )}
                   </div>
                   {canManageSelectedForm ? (
-                    <button
-                      type="button"
-                      className="fala-button fala-button--secondary"
-                      onClick={() => toggleStatus(selectedForm)}
-                    >
-                      {selectedForm.status === 'open' ? 'Encerrar escuta' : 'Reabrir escuta'}
-                    </button>
+                    <div className="voice-results-actions">
+                      <button
+                        type="button"
+                        className="fala-button fala-button--secondary"
+                        onClick={() => downloadResults(selectedForm)}
+                        disabled={resultsDownloading || resultsPending || entriesLoading || summaryLoading}
+                      >
+                        <Download size={14} /> {resultsDownloading ? 'Gerando PDF…' : 'Baixar PDF'}
+                      </button>
+                      <button
+                        type="button"
+                        className="fala-button fala-button--secondary"
+                        onClick={() => toggleStatus(selectedForm)}
+                      >
+                        {selectedForm.status === 'open' ? 'Encerrar escuta' : 'Reabrir escuta'}
+                      </button>
+                    </div>
                   ) : (
                     <span className="voice-status voice-status--role">
                       {selectedFormRole === 'editor' ? 'Editor' : 'Leitor'}
@@ -882,24 +908,26 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                         gap: '12px',
                         marginBottom: '18px',
                       }}>
-                        {selectedForm.mode === 'vote' && winningTheme && winningTitle && (
+                        {selectedForm.mode === 'vote' && winningTheme && (
                           <>
-                            <div style={{ border: '1px solid #e9d5ff', borderRadius: '12px', background: '#faf5ff', padding: '14px 16px' }}>
-                              <p className="fala-eyebrow" style={{ marginBottom: '6px' }}>TEMA VENCEDOR</p>
-                              <strong style={{ display: 'block', fontSize: '1.12rem' }}>{winningTheme.label}</strong>
-                              <span style={{ color: '#5b21b6' }}>{winningTheme.count} voto{winningTheme.count === 1 ? '' : 's'}</span>
+                            <div className="vote-winner-card vote-winner-card--axis">
+                              <p className="fala-eyebrow">EIXO VENCEDOR</p>
+                              <strong>{winningTheme.label}</strong>
+                              <span>{winningTheme.count} voto{winningTheme.count === 1 ? '' : 's'}</span>
                             </div>
-                            <div style={{ border: '1px solid #dbeafe', borderRadius: '12px', background: '#eff6ff', padding: '14px 16px' }}>
-                              <p className="fala-eyebrow" style={{ marginBottom: '6px' }}>TÍTULO VENCEDOR</p>
-                              <strong style={{ display: 'block', fontSize: '1.12rem' }}>{winningTitle.label}</strong>
-                              <span style={{ color: '#1d4ed8' }}>Tema: {winningTitle.theme} · {winningTitle.count} voto{winningTitle.count === 1 ? '' : 's'}</span>
-                            </div>
+                            {winningTitle && (
+                              <div className="vote-winner-card vote-winner-card--theme">
+                                <p className="fala-eyebrow">TEMA VENCEDOR</p>
+                                <strong>{winningTitle.label}</strong>
+                                <span>Eixo: {winningTitle.theme} · {winningTitle.count} voto{winningTitle.count === 1 ? '' : 's'}</span>
+                              </div>
+                            )}
                           </>
                         )}
                         {selectedForm.mode === 'vote_simple' && winningTheme && (
-                          <div style={{ border: '1px solid #e5e7eb', borderRadius: '12px', background: '#f8fafc', padding: '14px 16px' }}>
+                          <div className="vote-winner-card vote-winner-card--axis">
                             <p className="fala-eyebrow" style={{ marginBottom: '6px' }}>VENCEDOR</p>
-                            <strong style={{ display: 'block', fontSize: '1.12rem' }}>{winningTheme.label}</strong>
+                            <strong>{winningTheme.label}</strong>
                             <span style={{ color: '#475569' }}>{winningTheme.count} voto{winningTheme.count === 1 ? '' : 's'}</span>
                           </div>
                         )}

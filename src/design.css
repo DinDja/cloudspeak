@@ -4417,10 +4417,21 @@ body.cloudspeak-builder-active {
   color: var(--fala-muted);
   font-size: 11px;
 }
-.voice-results-heading .fala-button {
+.voice-results-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.voice-results-heading .voice-results-actions .fala-button {
   flex-shrink: 0;
   padding-inline: 12px;
   font-size: 11px;
+}
+.voice-results-actions .fala-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 .voice-refresh-note {
   color: var(--fala-muted);
@@ -4933,6 +4944,41 @@ body.cloudspeak-builder-active {
   display: grid;
   gap: 19px;
   padding-top: 21px;
+}
+.vote-winner-card {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid;
+  border-left-width: 4px;
+  border-radius: 12px;
+}
+.vote-winner-card .fala-eyebrow {
+  margin-bottom: 6px;
+}
+.vote-winner-card > strong {
+  display: block;
+  font-size: 1.12rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.vote-winner-card > span {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.vote-winner-card--axis {
+  border-color: #9c7bc0;
+  background: #faf5ff;
+}
+.vote-winner-card--axis > span {
+  color: #5b21b6;
+}
+.vote-winner-card--theme {
+  border-color: #c99a36;
+  background: #fff9e9;
+}
+.vote-winner-card--theme > span {
+  color: #8a6413;
 }
 .vote-result__heading {
   display: grid;
