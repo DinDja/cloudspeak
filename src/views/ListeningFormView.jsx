@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, Feather, Sprout } from 'lucide-react'
 import Logo from '../components/ui/Logo'
+import { VoiceFormSkeleton } from '../components/ui/Skeletons'
 import SCHOOL_UNITS from '../data/schoolUnits.json'
 import {
   DEFAULT_VOTE_TITLE_SELECTION_LIMIT,
@@ -206,7 +207,7 @@ export default function ListeningFormView({ formId, onBack }) {
 
       <main className="voice-main">
         {loading ? (
-          <section className="voice-state" role="status">Preparando um espaço para a sua ideia…</section>
+          <VoiceFormSkeleton />
         ) : loadError ? (
           <section className="voice-state" role="alert">
             <p className="fala-eyebrow">MAPA DE VOZES</p>

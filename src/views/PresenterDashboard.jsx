@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { Plus, Search, ArrowRight, Radio, Trash2, Pencil, ChevronDown, MoreHorizontal, Power, ListChecks, X } from 'lucide-react'
+import { Plus, Search, ArrowRight, Radio, Trash2, Pencil, ChevronDown, MoreHorizontal, Power, ListChecks, X, Copy, Play, Eye, Link2 } from 'lucide-react'
 import WorkspaceShell from '../components/ui/WorkspaceShell'
 import Modal from '../components/ui/Modal'
+import ContextMenu, { useContextMenu } from '../components/ui/ContextMenu'
+import { LibrarySkeleton, SessionRowsSkeleton } from '../components/ui/Skeletons'
 import PresentationCard from '../components/presenter/PresentationCard'
 import TemplateCover from '../components/presenter/TemplateCover'
 import { useAuth } from '../hooks/useAuth'
 import { useSavedPresentations } from '../hooks/useSavedPresentations'
 import { useSavedSessions } from '../hooks/useSavedSessions'
 import { TEMPLATES } from '../lib/templates'
+import { getJoinUrl } from '../lib/validators'
 
 function formatRelativeDate(timestamp) {
   const millis = typeof timestamp?.toMillis === 'function' ? timestamp.toMillis() : timestamp
@@ -68,6 +71,7 @@ function SessionList({
   onEndProjection,
   onRename,
   onDelete,
+  onContextMenu,
   busyCode,
   selectingSessions,
 }) {
@@ -99,7 +103,11 @@ function SessionList({
       {isExpanded && (
         <div className="session-list">
           {sessions.map((session) => (
-            <div key={session.id} className="session-row">
+            <div
+              key={session.id}
+              className="session-row"
+              onContextMenu={onContextMenu ? (event) => onContextMenu(event, session) : undefined}
+            >
               <span className="session-row__selection">
                 {selectingSessions && (
                   <AnimatedCheckbox
@@ -220,6 +228,9 @@ export function DashboardContent({
   const [sessionActionCode, setSessionActionCode] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [actionError, setActionError] = useState('')
+  const deckMenu = useContextMenu()
+  const sessionMenu = useContextMenu()
+  const starterMenu = useContextMenu()
   const allSessionsSelected = sessions.length > 0 && sessions.every((session) => selectedSessionCodes.includes(session.code))
   const orphanSessions = sessions.filter((session) => !presentations.some((presentation) => presentation.id === session.presentationId))
   const filtered = presentations.filter((item) =>
@@ -385,9 +396,7 @@ export function DashboardContent({
       {sessionsError && (
         <p className="fala-error mb-4" role="alert">{sessionsError}</p>
       )}
-      {sessionsLoading && (
-        <p className="mb-4 text-sm text-stone-500" role="status">Carregando seções salvas…</p>
-      )}
+      {sessionsLoading && <SessionRowsSkeleton rows={3} />}
       {selectingSessions && sessions.length > 0 && (
         <div className="session-management">
           <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
@@ -419,9 +428,7 @@ export function DashboardContent({
         </p>
       )}
       {loading ? (
-        <p className="workspace-empty" role="status">
-          Carregando apresentações…
-        </p>
+        <LibrarySkeleton />
       ) : error ? (
         <p className="fala-error" role="alert">
           {error}
@@ -488,14 +495,17 @@ export function DashboardContent({
       {hasMore && (
         <div className="mt-6 flex flex-col items-center gap-3">
           {paginationError && <p className="fala-error" role="alert">{paginationError}</p>}
-          <button
-            type="button"
-            className="fala-button fala-button--secondary"
-            onClick={loadMore}
-            disabled={loadingMore}
-          >
-            {loadingMore ? 'Carregando…' : 'Carregar mais apresentações'}
-          </button>
+          {loadingMore ? (
+            <LibrarySkeleton rows={1} />
+          ) : (
+            <button
+              type="button"
+              className="fala-button fala-button--secondary"
+              onClick={loadMore}
+            >
+              Carregar mais apresentações
+            </button>
+          )}
         </div>
       )}
       {!hasMore && orphanSessions.length > 0 && (
@@ -526,14 +536,17 @@ export function DashboardContent({
       {sessionsHasMore && (
         <div className="mt-6 flex flex-col items-center gap-3">
           {sessionsPaginationError && <p className="fala-error" role="alert">{sessionsPaginationError}</p>}
-          <button
-            type="button"
-            className="fala-button fala-button--secondary"
-            onClick={loadMoreSessions}
-            disabled={sessionsLoadingMore}
-          >
-            {sessionsLoadingMore ? 'Carregando…' : 'Carregar mais seções'}
-          </button>
+          {sessionsLoadingMore ? (
+            <SessionRowsSkeleton rows={2} />
+          ) : (
+            <button
+              type="button"
+              className="fala-button fala-button--secondary"
+              onClick={loadMoreSessions}
+            >
+              Carregar mais seções
+            </button>
+          )}
         </div>
       )}
       {!loading && presentations.length === 0 && (

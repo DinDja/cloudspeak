@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, ClipboardCopy, Edit2, MessageCircle, Plus, Sprout, Trash2, Users, Vote } from 'lucide-react'
 import Modal from '../components/ui/Modal'
 import WorkspaceShell from '../components/ui/WorkspaceShell'
+import { ListeningCardsSkeleton } from '../components/ui/Skeletons'
 import SCHOOL_UNITS from '../data/schoolUnits.json'
 import { useAuth } from '../hooks/useAuth'
 import { useListeningForms, useSharedListeningForms } from '../hooks/useListeningForms'
@@ -687,7 +688,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
       {sharedError && <p className="fala-error" role="alert">{sharedError}</p>}
 
       {loading || sharedLoading ? (
-        <p className="workspace-empty" role="status">Carregando suas escutas…</p>
+        <ListeningCardsSkeleton rows={4} />
       ) : forms.length || sharedForms.length ? (
         <div className="voice-admin-layout">
           <section className="voice-admin-list" aria-label="Suas escutas e compartilhadas com você">

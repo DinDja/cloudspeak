@@ -25,6 +25,7 @@ import { deletePresentation, duplicatePresentation } from './lib/firebasePresent
 import { TEMPLATE_BY_ID } from './lib/templates'
 import { isAttendanceInstitution, OTHER_ATTENDANCE_INSTITUTION } from './lib/eventData'
 import { FullPageLoader } from './components/ui/Spinner'
+import { VoiceFormSkeleton, WorkspacePageSkeleton } from './components/ui/Skeletons'
 import Logo from './components/ui/Logo'
 import ConversationArtwork from './components/ui/ConversationArtwork'
 import PublicLanding from './views/PublicLanding'
@@ -495,7 +496,7 @@ export default function App() {
 
   if (view === 'listening-form') {
     return (
-      <Suspense fallback={<FullPageLoader label="Carregando escuta..." />}>
+      <Suspense fallback={<VoiceFormSkeleton />}>
         <ListeningFormView key={listeningFormId} formId={listeningFormId} onBack={leaveListeningForm} />
       </Suspense>
     )
@@ -533,7 +534,7 @@ export default function App() {
 
   if (view === 'listening') {
     return (
-      <Suspense fallback={<FullPageLoader label="Carregando escutas..." />}>
+      <Suspense fallback={<WorkspacePageSkeleton />}>
         <ListeningDashboard onBack={goDashboard} onTemplates={goTemplatePicker} onLogout={goPublic} />
       </Suspense>
     )

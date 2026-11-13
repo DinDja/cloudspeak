@@ -9,6 +9,7 @@ export default function PresentationCard({
   onNewSession,
   onDuplicate,
   onDelete,
+  onContextMenu,
   formatRelativeDate,
   busy,
 }) {
@@ -25,7 +26,10 @@ export default function PresentationCard({
     onEdit?.(presentation)
   }
   return (
-    <article className="deck-row">
+    <article
+      className="deck-row"
+      onContextMenu={onContextMenu ? (event) => onContextMenu(event, presentation) : undefined}
+    >
       <DashboardSlideCarousel
         slides={slides || []}
         total={count}
