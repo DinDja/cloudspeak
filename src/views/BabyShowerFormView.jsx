@@ -26,6 +26,16 @@ import { subscribeListeningForm, submitBabyShowerEntry } from '../lib/firebaseLi
 const reservationKey = (formId) => `cloudspeak-baby-shower-reservation-${formId}`
 const giftIdKey = (formId) => `cloudspeak-baby-shower-gift-${formId}`
 
+const DELIVERY_DATE_RE = /((?:📅\s*)?(?:data\s+de\s+entrega|entrega\s+das\s+fraldas)[^\n]*?\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/gi
+
+const renderIntroduction = (text) => (
+  String(text).split(DELIVERY_DATE_RE).map((part, index) => (
+    index % 2 === 1
+      ? <strong className="baby-delivery-date" key={`delivery-date-${index}`}>{part}</strong>
+      : part
+  ))
+)
+
 const readStoredReservation = (formId) => {
   try {
     const raw = window.localStorage.getItem(reservationKey(formId))
@@ -165,9 +175,10 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
     [form?.giftCounts, form?.giftLimits],
   )
   const selectedAvailability = availability.find((item) => item.id === size) ?? null
+  const hasPix = Boolean(form?.pixKey?.trim())
   const hasContext = name.trim().length >= 2 && sector.trim().length >= 2
   const hasGift = giftType === 'pix'
-    ? Boolean(form?.pixKey?.trim())
+    ? hasPix
     : Boolean(brand && selectedAvailability && !selectedAvailability.isFull)
   const completedSteps = Number(hasContext) + Number(hasGift)
   const currentStep = hasContext ? (hasGift ? 0 : 2) : 1
@@ -188,7 +199,7 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
   }
 
   const choosePix = () => {
-    if (!form?.pixKey?.trim()) return
+    if (!hasPix) return
     setGiftType('pix')
     setSubmitError('')
   }
@@ -231,11 +242,13 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
         return
       }
       if (!currentAvailability || currentAvailability.isFull) {
-        setSubmitError(`O tamanho ${size} acabou de esgotar. Escolha outro tamanho ou contribua via Pix.`)
+        setSubmitError(hasPix
+          ? `O tamanho ${size} acabou de esgotar. Escolha outro tamanho ou contribua via Pix.`
+          : `O tamanho ${size} acabou de esgotar. Escolha outro tamanho.`)
         return
       }
     }
-    if (giftType === 'pix' && !form.pixKey?.trim()) {
+    if (giftType === 'pix' && !hasPix) {
       setSubmitError('A chave Pix ainda não foi configurada pela organizadora.')
       return
     }
@@ -428,12 +441,14 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
             </div>
             <h1>{form.title}</h1>
             <p className="voice-intro__description">
-              {form.introduction || 'Escolha um presentinho para ajudar a família a preparar a chegada do bebê com muito carinho.'}
+              {form.introduction
+                ? renderIntroduction(form.introduction)
+                : 'Escolha um presentinho para ajudar a família a preparar a chegada do bebê com muito carinho.'}
             </p>
             <div className="voice-note baby-note">
               <Heart size={17} />
               <span>
-                {form.topicPrompt || 'Qual fralda você quer presentear?'}
+                {form.topicPrompt ? renderIntroduction(form.topicPrompt) : 'Qual fralda você quer presentear?'}
                 {' '}As quantidades são atualizadas ao vivo e cada tamanho é compartilhado entre Huggies e Pampers.
               </span>
             </div>
@@ -563,30 +578,27 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
               </div>
             </div>
 
-            <fieldset className="baby-pix-choice">
-              <legend>Prefere contribuir de outro jeito?</legend>
-              <button
-                type="button"
-                className={`baby-pix-card${giftType === 'pix' ? ' is-selected' : ''}`}
-                aria-pressed={giftType === 'pix'}
-                disabled={!form.pixKey?.trim()}
-                onClick={choosePix}
-              >
-                <span className="baby-pix-card__icon"><Wallet size={20} /></span>
-                <span className="baby-pix-card__body">
-                  <strong>Enviar um Pix</strong>
-                  <small>
-                    {form.pixKey?.trim()
-                      ? 'Contribua com o valor que fizer sentido para você.'
-                      : 'A chave Pix ainda não foi cadastrada pela organizadora.'}
-                  </small>
-                </span>
-                <span className="baby-brand-card__check" aria-hidden="true"><Check size={13} /></span>
-              </button>
-            </fieldset>
+            {hasPix && (
+              <fieldset className="baby-pix-choice">
+                <legend>Prefere contribuir de outro jeito?</legend>
+                <button
+                  type="button"
+                  className={`baby-pix-card${giftType === 'pix' ? ' is-selected' : ''}`}
+                  aria-pressed={giftType === 'pix'}
+                  onClick={choosePix}
+                >
+                  <span className="baby-pix-card__icon"><Wallet size={20} /></span>
+                  <span className="baby-pix-card__body">
+                    <strong>Enviar um Pix</strong>
+                    <small>Contribua com o valor que fizer sentido para você.</small>
+                  </span>
+                  <span className="baby-brand-card__check" aria-hidden="true"><Check size={13} /></span>
+                </button>
+              </fieldset>
+            )}
 
             <AnimatePresence initial={false}>
-              {giftType === 'pix' && form.pixKey?.trim() && (
+              {giftType === 'pix' && hasPix && (
                 <Motion.div
                   className="baby-pix-panel"
                   initial={{ opacity: 0, height: 0, y: reduceMotion ? 0 : -6 }}
@@ -661,7 +673,7 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
                 <li className={hasGift ? 'is-complete' : currentStep === 2 ? 'is-current' : ''}>
                   <a href="#baby-step-gift">
                     <span>02</span>
-                    <span><strong>Seu presente</strong><small>Marca, tamanho ou Pix</small></span>
+                    <span><strong>Seu presente</strong><small>{hasPix ? 'Marca, tamanho ou Pix' : 'Marca e tamanho'}</small></span>
                   </a>
                 </li>
               </ol>
@@ -679,7 +691,7 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
                     <div className="baby-stock__meter" aria-hidden="true">
                       <span style={{ width: `${item.percent}%` }} />
                     </div>
-                    <small>{item.isFull ? 'Escolha outro tamanho ou Pix' : `${item.remaining} restantes`}</small>
+                    <small>{item.isFull ? (hasPix ? 'Escolha outro tamanho ou Pix' : 'Escolha outro tamanho') : `${item.remaining} restantes`}</small>
                   </div>
                 ))}
               </div>

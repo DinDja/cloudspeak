@@ -1,3 +1,6 @@
+import huggiesPack from '../assets/babyshower/huggies-maxima-protecao.png'
+import pampersPack from '../assets/babyshower/pampers-premium-care.png'
+
 export const BABY_SHOWER_MODE = 'baby_shower'
 
 export const BABY_SHOWER_BRANDS = [
@@ -7,7 +10,7 @@ export const BABY_SHOWER_BRANDS = [
     tagline: 'Maciez e cuidado para cada troca',
     accent: '#d51f3f',
     soft: '#fde8eb',
-    image: '/images/huggies-diaper.svg',
+    image: huggiesPack,
   },
   {
     id: 'Pampers',
@@ -15,7 +18,7 @@ export const BABY_SHOWER_BRANDS = [
     tagline: 'Proteção e conforto para o dia inteiro',
     accent: '#009fa5',
     soft: '#e0f5f5',
-    image: '/images/pampers-diaper.svg',
+    image: pampersPack,
   },
 ]
 

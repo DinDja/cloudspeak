@@ -8024,6 +8024,11 @@ body.cloudspeak-builder-active {
   color: var(--fala-muted);
   font-size: 16px;
   line-height: 1.8;
+  white-space: pre-line;
+}
+.baby-delivery-date {
+  color: var(--fala-ink);
+  font-weight: 700;
 }
 
 .baby-note svg {
@@ -8034,11 +8039,11 @@ body.cloudspeak-builder-active {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 310px;
+  min-height: 350px;
 }
 .baby-hero__pack {
   position: absolute;
-  width: clamp(132px, 13vw, 176px);
+  width: clamp(150px, 17vw, 230px);
   filter: drop-shadow(0 18px 22px rgba(58, 42, 67, 0.16));
 }
 .baby-pack-art {
@@ -8184,7 +8189,7 @@ body.cloudspeak-builder-active {
 }
 .baby-brand-card__art {
   display: block;
-  height: 178px;
+  height: 205px;
 }
 .baby-brand-card__art .baby-pack-art {
   display: block;
@@ -8437,6 +8442,9 @@ body.cloudspeak-builder-active {
   display: grid;
   gap: 26px;
   align-self: start;
+}
+.baby-sidepanel .voice-sidepanel__card--soft strong {
+  font-weight: 700;
 }
 .baby-stock__list {
   display: grid;
@@ -8882,7 +8890,7 @@ body.cloudspeak-builder-active {
     min-height: 230px;
   }
   .baby-hero__pack {
-    width: 136px;
+    width: 160px;
   }
   .baby-brands {
     grid-template-columns: 1fr;
