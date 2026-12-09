@@ -710,11 +710,11 @@ export const submitBabyShowerEntry = async ({
       throw new Error('A chave Pix ainda não foi configurada pela organizadora.')
     }
 
+    // Não lemos a entrada aqui: reservas são privadas (apenas dono e equipe
+    // podem ler), e uma leitura de documento não autorizada faria a transação
+    // inteira falhar para o público. O `set` abaixo só cria; se a reserva já
+    // existir, a regra `allow update: if false` rejeita e nada é sobrescrito.
     const entryReference = doc(entriesCol(formId), giftId)
-    const existingEntry = await transaction.get(entryReference)
-    if (existingEntry.exists()) {
-      throw new Error('Você já reservou um presente nesta lista. Fale com a organizadora para alterar sua escolha.')
-    }
 
     if (giftType === 'diaper') {
       const limits = normalizeGiftLimits(formData.giftLimits)

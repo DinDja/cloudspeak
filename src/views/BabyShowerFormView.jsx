@@ -285,7 +285,7 @@ export default function BabyShowerFormView({ formId, onBack, initialForm = null 
     } catch (error) {
       console.error('submitBabyShowerEntry failed', error)
       if (error.code === 'permission-denied') {
-        setSubmitError('Não foi possível registrar a reserva. A lista pode ter sido encerrada ou o tamanho escolhido acabou de esgotar.')
+        setSubmitError('Não foi possível registrar a reserva. Ela pode já ter sido feita neste navegador, a lista pode ter sido encerrada ou o tamanho escolhido acabou de esgotar.')
       } else {
         setSubmitError(error.message || 'Não foi possível registrar sua reserva. Tente novamente.')
       }
