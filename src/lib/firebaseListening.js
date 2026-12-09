@@ -11,6 +11,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   startAfter,
@@ -19,6 +20,14 @@ import {
 } from 'firebase/firestore'
 import { db } from '../../firebase'
 import SCHOOL_UNITS from '../data/schoolUnits.json'
+import {
+  BABY_SHOWER_BRAND_IDS,
+  BABY_SHOWER_MODE,
+  BABY_SHOWER_SIZE_IDS,
+  normalizeGiftCounts,
+  normalizeGiftLimits,
+  assertGiftLimits,
+} from './babyShower'
 import {
   AUTH_DOMAIN_LABEL,
   DEFAULT_VOTE_TITLE_SELECTION_LIMIT,
@@ -33,7 +42,7 @@ const entriesCol = (id) => collection(db, 'listeningForms', id, 'entries')
 
 const cleanText = (value) => String(value ?? '').trim().replace(/\s+/g, ' ')
 const SCHOOL_IDS = SCHOOL_UNITS.map((unit) => unit.codSec)
-const LISTENING_MODES = ['open', 'vote', 'vote_simple']
+const LISTENING_MODES = ['open', 'vote', 'vote_simple', BABY_SHOWER_MODE]
 export const LISTENING_OCCUPATIONS = [
   'Estudante',
   'Professor da educação básica',
@@ -141,12 +150,19 @@ export const createListeningForm = async ({
   mode = 'open',
   options = [],
   maxTitleSelections = DEFAULT_VOTE_TITLE_SELECTION_LIMIT,
+  giftLimits,
+  pixKey,
+  pixName,
 }) => {
   const cleanTitle = cleanText(title)
   const cleanIntroduction = String(introduction ?? '').trim()
   const cleanTopicPrompt = cleanText(topicPrompt)
   const cleanConsultationPeriod = String(consultationPeriod ?? '').trim()
   const cleanOptions = normalizeOptions(options)
+  const isBabyShower = mode === BABY_SHOWER_MODE
+  const cleanPixKey = cleanText(pixKey)
+  const cleanPixName = cleanText(pixName)
+  const cleanGiftLimits = isBabyShower ? assertGiftLimits(giftLimits ?? {}) : null
 
   if (!ownerUid) throw new Error('É necessário estar conectado para criar uma escuta.')
   if (!LISTENING_MODES.includes(mode)) throw new Error('Formato de escuta inválido.')
@@ -165,20 +181,36 @@ export const createListeningForm = async ({
       throw new Error(`O limite de títulos deve ser um número entre 1 e ${MAX_VOTE_TITLE_SELECTION_LIMIT}.`)
     }
     if (isVoteMode(mode)) validateOptions(cleanOptions, mode)
+    if (isBabyShower && cleanOptions.length) {
+      throw new Error('O chá de fraldas não usa opções de votação.')
+    }
+    if (isBabyShower && cleanPixKey.length > 180) {
+      throw new Error('A chave Pix pode ter no máximo 180 caracteres.')
+    }
+    if (isBabyShower && cleanPixName.length > 80) {
+      throw new Error('O nome do recebedor do Pix pode ter no máximo 80 caracteres.')
+    }
 
     const payload = {
       title: cleanTitle,
       introduction: cleanIntroduction,
       topicPrompt: cleanTopicPrompt,
-      consultationPeriod: cleanConsultationPeriod || 'A consulta está disponível de 4 a 8 de novembro.',
+      consultationPeriod: cleanConsultationPeriod
+        || (isBabyShower ? 'Data e local do chá a confirmar.' : 'A consulta está disponível de 4 a 8 de novembro.'),
       mode,
       maxTitleSelections,
       options: isVoteMode(mode) ? cleanOptions : [],
-      schoolIds: SCHOOL_IDS,
+      schoolIds: isBabyShower ? [] : SCHOOL_IDS,
       status: 'open',
       ownerUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
+      ...(isBabyShower ? {
+        giftLimits: cleanGiftLimits,
+        giftCounts: { P: 0, M: 0, G: 0 },
+        pixKey: cleanPixKey,
+        pixName: cleanPixName,
+      } : {}),
     }
 
     const reference = await addDoc(formsCol(), payload)
@@ -193,11 +225,17 @@ export const createListeningForm = async ({
     mode = 'open',
     options,
     maxTitleSelections = DEFAULT_VOTE_TITLE_SELECTION_LIMIT,
+    giftLimits,
+    pixKey,
+    pixName,
   }) => {
     const cleanTitle = cleanText(title)
     const cleanIntroduction = String(introduction ?? '').trim()
     const cleanTopicPrompt = cleanText(topicPrompt)
     const cleanConsultationPeriod = String(consultationPeriod ?? '').trim()
+    const isBabyShower = mode === BABY_SHOWER_MODE
+    const cleanPixKey = cleanText(pixKey)
+    const cleanPixName = cleanText(pixName)
 
     if (cleanTitle.length < 3 || cleanTitle.length > 120) {
       throw new Error('O título deve ter entre 3 e 120 caracteres.')
@@ -214,17 +252,39 @@ export const createListeningForm = async ({
       || maxTitleSelections > MAX_VOTE_TITLE_SELECTION_LIMIT) {
       throw new Error(`O limite de títulos deve ser um número entre 1 e ${MAX_VOTE_TITLE_SELECTION_LIMIT}.`)
     }
+    if (isBabyShower && cleanPixKey.length > 180) {
+      throw new Error('A chave Pix pode ter no máximo 180 caracteres.')
+    }
+    if (isBabyShower && cleanPixName.length > 80) {
+      throw new Error('O nome do recebedor do Pix pode ter no máximo 80 caracteres.')
+    }
 
   const payload = {
     title: cleanTitle,
     introduction: cleanIntroduction,
     topicPrompt: cleanTopicPrompt,
-    consultationPeriod: cleanConsultationPeriod || 'A consulta está disponível de 4 a 8 de novembro.',
+    consultationPeriod: cleanConsultationPeriod
+      || (isBabyShower ? 'Data e local do chá a confirmar.' : 'A consulta está disponível de 4 a 8 de novembro.'),
     mode,
     maxTitleSelections,
     updatedAt: serverTimestamp(),
   }
-  if (options !== undefined) {
+
+  if (isBabyShower) {
+    const currentSnapshot = await getDoc(formRef(id))
+    const currentData = currentSnapshot.exists() ? currentSnapshot.data() : {}
+    const currentCounts = normalizeGiftCounts(currentData.giftCounts)
+    const nextLimits = assertGiftLimits(giftLimits ?? currentData.giftLimits ?? {})
+    const fullSize = BABY_SHOWER_SIZE_IDS.find((size) => currentCounts[size] > nextLimits[size])
+    if (fullSize) {
+      throw new Error(`O limite do tamanho ${fullSize} não pode ficar abaixo das reservas já confirmadas (${currentCounts[fullSize]}).`)
+    }
+    payload.options = []
+    payload.giftLimits = nextLimits
+    payload.pixKey = cleanPixKey
+    payload.pixName = cleanPixName
+    if (!currentData.giftCounts) payload.giftCounts = currentCounts
+  } else if (options !== undefined) {
     const cleanOptions = normalizeOptions(options)
     if (mode === 'open' && cleanOptions.length > 0) {
       throw new Error('Escutas abertas não podem ter opções de votação.')
@@ -239,6 +299,12 @@ export const getListeningForm = async (id) => {
   const snapshot = await getDoc(formRef(id))
   return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null
 }
+
+export const subscribeListeningForm = (id, onNext, onError) => onSnapshot(
+  formRef(id),
+  (snapshot) => onNext(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null),
+  onError,
+)
 
 export const subscribeUserListeningForms = (ownerUid, onNext, onError) => {
   const q = query(formsCol(), where('ownerUid', '==', ownerUid))
@@ -367,6 +433,34 @@ const countListeningEntries = async (id, ...constraints) => {
 }
 
 export const getListeningEntrySummary = async (id, options = [], mode = 'open') => {
+  if (mode === BABY_SHOWER_MODE) {
+    const entries = await getAllListeningEntries(id)
+    const giftBrandCounts = Object.fromEntries(
+      BABY_SHOWER_SIZE_IDS.map((size) => [
+        size,
+        Object.fromEntries(BABY_SHOWER_BRAND_IDS.map((brand) => [brand, 0])),
+      ]),
+    )
+    let pixCount = 0
+    entries.forEach((entry) => {
+      if (entry.giftType === 'pix') {
+        pixCount += 1
+        return
+      }
+      if (giftBrandCounts[entry.size]?.[entry.brand] !== undefined) {
+        giftBrandCounts[entry.size][entry.brand] += 1
+      }
+    })
+    return {
+      total: entries.length,
+      pixCount,
+      giftBrandCounts,
+      occupationCounts: [],
+      optionCounts: [],
+      subOptionCounts: [],
+    }
+  }
+
   const countQueries = [[]]
   const addCountQuery = (...constraints) => {
     countQueries.push(constraints)
@@ -562,6 +656,87 @@ export const submitListeningEntry = async ({
     importance: cleanImportance,
     question: cleanQuestion,
     createdAt: serverTimestamp(),
+  })
+}
+
+export const submitBabyShowerEntry = async ({
+  formId,
+  giftId,
+  name,
+  sector,
+  giftType,
+  brand,
+  size,
+}) => {
+  const cleanName = cleanText(name)
+  const cleanSector = cleanText(sector)
+
+  if (!formId || !giftId) throw new Error('Não foi possível identificar esta reserva.')
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    throw new Error('Informe seu nome (de 2 a 80 caracteres).')
+  }
+  if (cleanSector.length < 2 || cleanSector.length > 80) {
+    throw new Error('Informe seu setor (de 2 a 80 caracteres).')
+  }
+  if (giftType !== 'diaper' && giftType !== 'pix') {
+    throw new Error('Escolha uma fralda ou a opção de enviar Pix.')
+  }
+  if (giftType === 'diaper') {
+    if (!BABY_SHOWER_BRAND_IDS.includes(brand)) throw new Error('Escolha a marca da fralda.')
+    if (!BABY_SHOWER_SIZE_IDS.includes(size)) throw new Error('Escolha o tamanho da fralda.')
+  }
+
+  const entryData = {
+    name: cleanName,
+    sector: cleanSector,
+    giftType,
+    brand: giftType === 'diaper' ? brand : '',
+    size: giftType === 'diaper' ? size : '',
+  }
+
+  await runTransaction(db, async (transaction) => {
+    const formSnapshot = await transaction.get(formRef(formId))
+    if (!formSnapshot.exists()) {
+      throw new Error('Esta lista de presentes não foi encontrada.')
+    }
+    const formData = formSnapshot.data()
+    if (formData.mode !== BABY_SHOWER_MODE) {
+      throw new Error('Esta escuta não é um chá de fraldas.')
+    }
+    if (formData.status !== 'open') {
+      throw new Error('Esta lista de presentes não está mais recebendo reservas.')
+    }
+    if (giftType === 'pix' && !cleanText(formData.pixKey)) {
+      throw new Error('A chave Pix ainda não foi configurada pela organizadora.')
+    }
+
+    const entryReference = doc(entriesCol(formId), giftId)
+    const existingEntry = await transaction.get(entryReference)
+    if (existingEntry.exists()) {
+      throw new Error('Você já reservou um presente nesta lista. Fale com a organizadora para alterar sua escolha.')
+    }
+
+    if (giftType === 'diaper') {
+      const limits = normalizeGiftLimits(formData.giftLimits)
+      const counts = normalizeGiftCounts(formData.giftCounts)
+      if (counts[size] >= limits[size]) {
+        throw new Error(`O tamanho ${size} acabou de esgotar. Escolha outro tamanho ou envie Pix.`)
+      }
+      transaction.set(entryReference, {
+        ...entryData,
+        createdAt: serverTimestamp(),
+      })
+      transaction.update(formRef(formId), {
+        giftCounts: { ...counts, [size]: counts[size] + 1 },
+        updatedAt: serverTimestamp(),
+      })
+      return
+    }
+
+    transaction.set(entryReference, {
+      ...entryData,
+      createdAt: serverTimestamp(),
+    })
   })
 }
 

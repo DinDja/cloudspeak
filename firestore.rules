@@ -79,6 +79,33 @@ service cloud.firestore {
       // encerrar/reabrir; viewerEmails apenas acompanha os resultados.
       // Escutas antigas sem esses campos continuam acessíveis somente ao dono,
       // e o público continua lendo escutas com status 'open'.
+      function isValidGiftLimits(value) {
+        return value is map
+          && value.keys().hasOnly(['P', 'M', 'G'])
+          && value.keys().hasAll(['P', 'M', 'G'])
+          && value.P is int && value.P >= 0 && value.P <= 200
+          && value.M is int && value.M >= 0 && value.M <= 200
+          && value.G is int && value.G >= 0 && value.G <= 200;
+      }
+
+      function isValidGiftCounts(value, limits) {
+        return value is map
+          && value.keys().hasOnly(['P', 'M', 'G'])
+          && value.keys().hasAll(['P', 'M', 'G'])
+          && value.P is int && value.P >= 0 && value.P <= limits.P
+          && value.M is int && value.M >= 0 && value.M <= limits.M
+          && value.G is int && value.G >= 0 && value.G <= limits.G;
+      }
+
+      function isEmptyGiftCounts(value) {
+        return value is map
+          && value.keys().hasOnly(['P', 'M', 'G'])
+          && value.keys().hasAll(['P', 'M', 'G'])
+          && value.P is int && value.P == 0
+          && value.M is int && value.M == 0
+          && value.G is int && value.G == 0;
+      }
+
       function isValidTeamEmailList(value) {
         return value is list
           && value.size() <= 20
@@ -115,6 +142,7 @@ service cloud.firestore {
       allow create: if isSecUser()
         && request.resource.data.keys().hasOnly([
           'title', 'introduction', 'topicPrompt', 'consultationPeriod', 'mode', 'maxTitleSelections', 'options', 'schoolIds',
+          'giftLimits', 'giftCounts', 'pixKey', 'pixName',
           'status', 'ownerUid', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
@@ -126,18 +154,27 @@ service cloud.firestore {
                 && isString(request.resource.data.introduction, 0, 5000)
         && isString(request.resource.data.topicPrompt, 5, 180)
         && isString(request.resource.data.consultationPeriod, 0, 180)
-        && request.resource.data.mode in ['open', 'vote', 'vote_simple']
+        && request.resource.data.mode in ['open', 'vote', 'vote_simple', 'baby_shower']
         && request.resource.data.maxTitleSelections is int
         && request.resource.data.maxTitleSelections >= 1
         && request.resource.data.maxTitleSelections <= 30
         && request.resource.data.options is list
-        && (request.resource.data.mode == 'open'
+        && (request.resource.data.mode in ['open', 'baby_shower']
             ? request.resource.data.options.size() == 0
             : request.resource.data.options.size() >= 2
               && request.resource.data.options.size() <= 10)
         && request.resource.data.schoolIds is list
-        && request.resource.data.schoolIds.size() > 0
-        && request.resource.data.schoolIds.size() <= 2000
+        && (request.resource.data.mode == 'baby_shower'
+            ? request.resource.data.schoolIds.size() == 0
+            : request.resource.data.schoolIds.size() > 0
+              && request.resource.data.schoolIds.size() <= 2000)
+        && (request.resource.data.mode == 'baby_shower'
+            ? request.resource.data.keys().hasAll(['giftLimits', 'giftCounts', 'pixKey', 'pixName'])
+              && isValidGiftLimits(request.resource.data.giftLimits)
+              && isEmptyGiftCounts(request.resource.data.giftCounts)
+              && isString(request.resource.data.pixKey, 0, 180)
+              && isString(request.resource.data.pixName, 0, 80)
+            : true)
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
@@ -150,7 +187,8 @@ service cloud.firestore {
           && resource.data.ownerUid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'title', 'introduction', 'topicPrompt', 'consultationPeriod',
-            'mode', 'maxTitleSelections', 'options', 'editorEmails', 'viewerEmails', 'updatedAt'
+            'mode', 'maxTitleSelections', 'options', 'giftLimits', 'giftCounts', 'pixKey', 'pixName',
+            'editorEmails', 'viewerEmails', 'updatedAt'
           ]);
       }
 
@@ -158,8 +196,31 @@ service cloud.firestore {
         return request.auth.token.email.lower() in resource.data.get('editorEmails', [])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'title', 'introduction', 'topicPrompt', 'consultationPeriod',
-            'mode', 'maxTitleSelections', 'options', 'updatedAt'
+            'mode', 'maxTitleSelections', 'options', 'giftLimits', 'giftCounts', 'pixKey', 'pixName', 'updatedAt'
           ]);
+      }
+
+      // Reservas públicas incrementam apenas o contador do tamanho escolhido.
+      // A escrita da entrada e este incremento acontecem na mesma transação;
+      // a regra impede reduções, saltos e valores acima do limite configurado.
+      function isPublicBabyShowerCountUpdate() {
+        return resource.data.keys().hasAll(['giftLimits', 'giftCounts'])
+          && resource.data.mode == 'baby_shower'
+          && resource.data.status == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['giftCounts', 'updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && isValidGiftCounts(request.resource.data.giftCounts, resource.data.giftLimits)
+          && (
+            (request.resource.data.giftCounts.P == resource.data.giftCounts.P + 1
+              && request.resource.data.giftCounts.M == resource.data.giftCounts.M
+              && request.resource.data.giftCounts.G == resource.data.giftCounts.G)
+            || (request.resource.data.giftCounts.P == resource.data.giftCounts.P
+              && request.resource.data.giftCounts.M == resource.data.giftCounts.M + 1
+              && request.resource.data.giftCounts.G == resource.data.giftCounts.G)
+            || (request.resource.data.giftCounts.P == resource.data.giftCounts.P
+              && request.resource.data.giftCounts.M == resource.data.giftCounts.M
+              && request.resource.data.giftCounts.G == resource.data.giftCounts.G + 1)
+          );
       }
 
       function isListeningContentUpdateValid() {
@@ -169,23 +230,30 @@ service cloud.firestore {
                   && isString(request.resource.data.introduction, 0, 5000)
           && isString(request.resource.data.topicPrompt, 5, 180)
           && isString(request.resource.data.consultationPeriod, 0, 180)
-          && request.resource.data.mode in ['open', 'vote', 'vote_simple']
+          && request.resource.data.mode in ['open', 'vote', 'vote_simple', 'baby_shower']
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['maxTitleSelections'])
               || (request.resource.data.maxTitleSelections is int
                   && request.resource.data.maxTitleSelections >= 1
                   && request.resource.data.maxTitleSelections <= 30))
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['options'])
               || (request.resource.data.options is list
-                  && (request.resource.data.mode == 'open'
+                  && (request.resource.data.mode in ['open', 'baby_shower']
                       ? request.resource.data.options.size() == 0
                       : request.resource.data.options.size() >= 2
-                        && request.resource.data.options.size() <= 10)));
+                        && request.resource.data.options.size() <= 10)))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['giftLimits', 'giftCounts', 'pixKey', 'pixName'])
+              || (request.resource.data.mode == 'baby_shower'
+                  && isValidGiftLimits(request.resource.data.giftLimits)
+                  && isValidGiftCounts(request.resource.data.giftCounts, request.resource.data.giftLimits)
+                  && isString(request.resource.data.pixKey, 0, 180)
+                  && isString(request.resource.data.pixName, 0, 80)));
       }
 
-      allow update: if isSecUser()
-        && (isListeningOwnerUpdate() || isListeningTeamEditorUpdate())
-        && isListeningContentUpdateValid()
-        && teamEmailFieldsAreValid();
+      allow update: if isPublicBabyShowerCountUpdate()
+        || (isSecUser()
+          && (isListeningOwnerUpdate() || isListeningTeamEditorUpdate())
+          && isListeningContentUpdateValid()
+          && teamEmailFieldsAreValid());
       allow delete: if isSecUser() && resource.data.ownerUid == request.auth.uid;
 
       match /entries/{entryId} {
@@ -355,10 +423,33 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/listeningForms/$(formId)).data.mode == 'vote';
         }
 
+        // Reserva de presente do chá de fraldas: identificação, setor e a
+        // escolha (marca + tamanho, ou Pix). O contador de fraldas da escuta
+        // é incrementado na mesma transação pela regra pública do documento pai.
+        function isValidBabyShowerEntry() {
+          return request.resource.data.keys().hasOnly([
+              'name', 'sector', 'giftType', 'brand', 'size', 'createdAt'
+            ])
+            && request.resource.data.keys().hasAll([
+              'name', 'sector', 'giftType', 'brand', 'size', 'createdAt'
+            ])
+            && isString(request.resource.data.name, 2, 80)
+            && isString(request.resource.data.sector, 2, 80)
+            && request.resource.data.giftType in ['diaper', 'pix']
+            && (request.resource.data.giftType == 'diaper'
+              ? request.resource.data.brand in ['Huggies', 'Pampers']
+                && request.resource.data.size in ['P', 'M', 'G']
+              : request.resource.data.brand == ''
+                && request.resource.data.size == '')
+            && request.resource.data.createdAt == request.time
+            && entryId.matches('^[0-9a-fA-F-]{36}$')
+            && get(/databases/$(database)/documents/listeningForms/$(formId)).data.mode == 'baby_shower';
+        }
+
         // Dono edita/acompanha; equipe compartilhada (leitor ou editor) acompanha.
         allow get, list: if ownsParentForm() || followsParentForm();
         allow create: if parentFormIsOpen()
-          && (isValidOpenEntry() || isValidVoteEntry() || isValidSimpleVoteEntry());
+          && (isValidOpenEntry() || isValidVoteEntry() || isValidSimpleVoteEntry() || isValidBabyShowerEntry());
         allow update, delete: if false;
       }
     }

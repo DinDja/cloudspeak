@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ClipboardCopy, Download, Edit2, MessageCircle, Plus, Sprout, Trash2, Users, Vote } from 'lucide-react'
+import { ArrowUpRight, Baby, Check, ClipboardCopy, Download, Edit2, MessageCircle, Plus, Sprout, Trash2, Users, Vote } from 'lucide-react'
+import BabyShowerResults from '../components/babyshower/BabyShowerResults'
 import Modal from '../components/ui/Modal'
 import WorkspaceShell from '../components/ui/WorkspaceShell'
 import { ListeningCardsSkeleton } from '../components/ui/Skeletons'
 import SCHOOL_UNITS from '../data/schoolUnits.json'
 import { useAuth } from '../hooks/useAuth'
 import { useListeningForms, useSharedListeningForms } from '../hooks/useListeningForms'
+import {
+  BABY_SHOWER_MODE,
+  BABY_SHOWER_SIZES,
+  DEFAULT_BABY_SHOWER_LIMITS,
+  MAX_BABY_SHOWER_LIMIT,
+  normalizeGiftCounts,
+  normalizeGiftLimits,
+} from '../lib/babyShower'
 import {
   AUTH_DOMAIN_LABEL,
   DEFAULT_VOTE_TITLE_SELECTION_LIMIT,
@@ -15,6 +24,7 @@ import { isSecEmail } from '../lib/validators'
 import {
   createListeningForm,
   deleteListeningForm,
+  getAllListeningEntries,
   getListeningEntriesPage,
   getListeningEntrySummary,
   LISTENING_ENTRIES_PAGE_SIZE,
@@ -34,6 +44,10 @@ const INITIAL_TOPIC_PROMPT = 'Que tema você gostaria de ver na Jornada Pedagóg
 const INITIAL_CONSULTATION_PERIOD = 'A consulta está disponível de 4 a 8 de novembro.'
 const VOTE_INTRODUCTION = 'A Jornada Pedagógica começa antes do encontro. Escolha o tema que considera mais importante e, dentro dele, o título que melhor expressa essa construção coletiva.'
 const VOTE_TOPIC_PROMPT = 'Qual tema gerador você considera prioritário para a Jornada Pedagógica 2027?'
+const BABY_INITIAL_TITLE = 'Chá de Fraldas — Lista de Presentes'
+const BABY_INITIAL_INTRODUCTION = 'A chegada do bebê está se aproximando! Escolha um presentinho para ajudar a família a preparar esse momento com muito carinho. A lista mostra em tempo real o que ainda está disponível.'
+const BABY_INITIAL_TOPIC_PROMPT = 'Qual fralda você quer presentear?'
+const BABY_INITIAL_CONSULTATION_PERIOD = 'Lista aberta até o dia do chá.'
 const JOURNEY_VOTE_OPTIONS = [
   {
     label: '200 anos da escola pública',
@@ -120,6 +134,7 @@ const JOURNEY_VOTE_OPTIONS = [
 ]
 const SCHOOL_BY_CODE = new Map(SCHOOL_UNITS.map((unit) => [unit.codSec, unit]))
 const OCCUPATION_COLORS = ['#8062a8', '#d28a55', '#6c9b82', '#cf6b66', '#6388ae', '#b69b4c']
+const INSTITUTIONS_PREVIEW = 12
 const getVoteOptionLabel = (option) => (typeof option === 'string' ? option : option.label)
 const getVoteOptionTitles = (option) => (Array.isArray(option?.titles) ? option.titles : [])
 const getEntrySubChoiceIndexes = (entry) => (
@@ -135,6 +150,25 @@ const getOccupationLabel = (entry) => (
     : entry.occupation
 )
 const isVoteMode = (mode) => mode === 'vote' || mode === 'vote_simple'
+const isBabyMode = (mode) => mode === BABY_SHOWER_MODE
+
+const getFormStatusLabel = (form) => {
+  if (form.status !== 'open') return 'Encerrada'
+  return isBabyMode(form.mode) ? 'Recebendo presentes' : 'Recebendo ideias'
+}
+
+const getFormModeSummary = (form) => {
+  if (isBabyMode(form.mode)) {
+    const counts = normalizeGiftCounts(form.giftCounts)
+    const limits = normalizeGiftLimits(form.giftLimits)
+    const reserved = BABY_SHOWER_SIZES.reduce((total, size) => total + counts[size.id], 0)
+    const limit = BABY_SHOWER_SIZES.reduce((total, size) => total + limits[size.id], 0)
+    return `Chá de fraldas · ${reserved} de ${limit} fraldas reservadas`
+  }
+  if (form.mode === 'vote') return `Votação com temas · ${form.options?.length ?? 0} temas`
+  if (form.mode === 'vote_simple') return `Votação simples · ${form.options?.length ?? 0} opções`
+  return `Ideias abertas · ${form.schoolIds?.length ?? 0} unidades`
+}
 
 const makePublicUrl = (formId) => {
   const url = new URL(window.location.href)
@@ -162,6 +196,9 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
     titlesText: option.titles.join('\n'),
     hasTitles: true,
   })))
+  const [giftLimits, setGiftLimits] = useState({ ...DEFAULT_BABY_SHOWER_LIMITS })
+  const [pixKey, setPixKey] = useState('')
+  const [pixName, setPixName] = useState('')
   const [saving, setSaving] = useState(false)
   const [resultsDownloading, setResultsDownloading] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -177,6 +214,15 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
   const [occupationFilter, setOccupationFilter] = useState('')
   const [choiceIndexFilter, setChoiceIndexFilter] = useState('')
   const [entriesRefreshKey, setEntriesRefreshKey] = useState(0)
+  // Transparência por instituição: agrega todos os votos por unidade escolar
+  // (quantidade de participantes, município e eixo preferido de cada escola).
+  const [institutionRows, setInstitutionRows] = useState([])
+  const [institutionsWithoutUnit, setInstitutionsWithoutUnit] = useState(0)
+  const [institutionStatsLoading, setInstitutionStatsLoading] = useState(false)
+  const [institutionStatsError, setInstitutionStatsError] = useState('')
+  const [institutionQuery, setInstitutionQuery] = useState('')
+  const [institutionSort, setInstitutionSort] = useState('votes')
+  const [institutionsExpanded, setInstitutionsExpanded] = useState(false)
   // Chave da consulta de contribuições em exibição. Serve para distinguir a
   // atualização ao vivo (mesma consulta) de uma troca real de escuta, filtro
   // ou página — só esta última limpa a lista na tela.
@@ -283,11 +329,63 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
 
     return best
   }, [selectedForm, subOptionCounts, totalVotes])
+  const institutionEntries = useMemo(() => {
+    if (!selectedForm || !isVoteMode(selectedForm.mode)) return []
+    return institutionRows.map((row) => {
+      const school = row.schoolId ? SCHOOL_BY_CODE.get(row.schoolId) ?? null : null
+      const topTheme = row.themes[0] ?? null
+      return {
+        ...row,
+        school,
+        municipality: school?.municipality ?? '',
+        displayLabel: school?.name
+          ?? (row.schoolId ? `Unidade SEC ${row.schoolId}` : 'Unidade não informada'),
+        topThemeLabel: topTheme
+          ? getVoteOptionLabel(selectedForm.options?.[topTheme.choiceIndex]) ?? 'Eixo não identificado'
+          : '',
+        otherThemes: Math.max(row.themes.length - 1, 0),
+      }
+    })
+  }, [institutionRows, selectedForm])
+  const institutionStats = useMemo(() => {
+    const identified = institutionEntries.filter((row) => row.schoolId)
+    return {
+      networkTotal: SCHOOL_UNITS.length,
+      represented: identified.length,
+      municipalities: new Set(identified.map((row) => row.municipality).filter(Boolean)).size,
+      withoutUnit: institutionsWithoutUnit,
+    }
+  }, [institutionEntries, institutionsWithoutUnit])
+  const institutionsMax = institutionEntries.reduce((max, row) => Math.max(max, row.count), 0)
+  const institutionsView = useMemo(() => {
+    const query = institutionQuery.trim().toLocaleLowerCase('pt-BR')
+    const pool = query
+      ? institutionEntries.filter((row) => (
+        `${row.displayLabel} ${row.municipality} ${row.schoolId}`
+          .toLocaleLowerCase('pt-BR')
+          .includes(query)
+      ))
+      : institutionEntries
+    const sorters = {
+      votes: (left, right) => right.count - left.count
+        || left.displayLabel.localeCompare(right.displayLabel, 'pt-BR'),
+      name: (left, right) => left.displayLabel.localeCompare(right.displayLabel, 'pt-BR')
+        || right.count - left.count,
+      municipality: (left, right) => (left.municipality || '￿').localeCompare(right.municipality || '￿', 'pt-BR')
+        || right.count - left.count
+        || left.displayLabel.localeCompare(right.displayLabel, 'pt-BR'),
+    }
+    return [...pool].sort(sorters[institutionSort] ?? sorters.votes)
+  }, [institutionEntries, institutionQuery, institutionSort])
   const optionsLocked = Boolean(
     editingFormId
       && isVoteMode(mode)
       && (summaryLoading || entriesError || totalVotes > 0),
   )
+  const editingGiftCounts = editingFormId && selectedForm?.id === editingFormId && isBabyMode(selectedForm.mode)
+    ? normalizeGiftCounts(selectedForm.giftCounts)
+    : normalizeGiftCounts(null)
+  const editingGiftTotal = BABY_SHOWER_SIZES.reduce((total, size) => total + Number(giftLimits[size.id] || 0), 0)
 
   // Identidade da consulta exibida (escuta + filtros + página), compartilhada
   // pelo efeito de carregamento e pelo cálculo de pendência do painel.
@@ -373,6 +471,60 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
     }
   }, [selectedId, selectedForm, entriesRefreshKey])
 
+  // Participação por instituição: baixa todas as entradas e agrega por unidade
+  // escolar — o Firestore não permite agrupar contagens por campo.
+  useEffect(() => {
+    if (!selectedId || !selectedForm || !isVoteMode(selectedForm.mode)) {
+      setInstitutionRows([])
+      setInstitutionsWithoutUnit(0)
+      setInstitutionStatsLoading(false)
+      setInstitutionStatsError('')
+      return undefined
+    }
+
+    let active = true
+    setInstitutionStatsLoading(true)
+    setInstitutionStatsError('')
+    getAllListeningEntries(selectedId)
+      .then((allEntries) => {
+        if (!active) return
+        const buckets = new Map()
+        let withoutUnit = 0
+        allEntries.forEach((entry) => {
+          const key = typeof entry.schoolId === 'string' ? entry.schoolId : ''
+          if (!key) withoutUnit += 1
+          if (!buckets.has(key)) {
+            buckets.set(key, { schoolId: key, count: 0, themes: new Map() })
+          }
+          const bucket = buckets.get(key)
+          bucket.count += 1
+          if (Number.isInteger(entry.choiceIndex)) {
+            bucket.themes.set(entry.choiceIndex, (bucket.themes.get(entry.choiceIndex) ?? 0) + 1)
+          }
+        })
+        setInstitutionRows([...buckets.values()].map((bucket) => ({
+          schoolId: bucket.schoolId,
+          count: bucket.count,
+          themes: [...bucket.themes.entries()]
+            .map(([choiceIndex, themeCount]) => ({ choiceIndex, count: themeCount }))
+            .sort((left, right) => right.count - left.count || left.choiceIndex - right.choiceIndex),
+        })))
+        setInstitutionsWithoutUnit(withoutUnit)
+        setInstitutionStatsLoading(false)
+      })
+      .catch((error) => {
+        if (!active) return
+        console.error('getAllListeningEntries failed', error)
+        setInstitutionRows([])
+        setInstitutionsWithoutUnit(0)
+        setInstitutionStatsError('Não foi possível calcular a participação por instituição.')
+        setInstitutionStatsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedId, selectedForm, entriesRefreshKey])
+
   // Pendência do painel de resultados: os dados exibidos ainda não correspondem
   // à consulta atual (clicou em outra escuta, mudou filtro/página ou é a
   // primeira carga) → esqueleto animado no lugar do conteúdo. Refresh ao vivo
@@ -410,6 +562,9 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
   const selectForm = (formId) => {
     setOccupationFilter('')
     setChoiceIndexFilter('')
+    setInstitutionQuery('')
+    setInstitutionSort('votes')
+    setInstitutionsExpanded(false)
     resetEntryPagination()
     setSelectedId(formId)
   }
@@ -442,6 +597,9 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
       titlesText: option.titles.join('\n'),
       hasTitles: true,
     })))
+    setGiftLimits({ ...DEFAULT_BABY_SHOWER_LIMITS })
+    setPixKey('')
+    setPixName('')
     setActionError('')
   }
 
@@ -459,19 +617,47 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
       titlesText: getVoteOptionTitles(option).join('\n'),
       hasTitles: Array.isArray(option?.titles),
     })))
+    setGiftLimits(normalizeGiftLimits(form.giftLimits))
+    setPixKey(form.pixKey ?? '')
+    setPixName(form.pixName ?? '')
     setActionError('')
     setCreateOpen(true)
   }
 
   const chooseMode = (nextMode) => {
     setMode(nextMode)
-    if (isVoteMode(nextMode)) {
-      if (introduction === INITIAL_INTRODUCTION) setIntroduction(VOTE_INTRODUCTION)
-      if (topicPrompt === INITIAL_TOPIC_PROMPT) setTopicPrompt(VOTE_TOPIC_PROMPT)
+    if (isBabyMode(nextMode)) {
+      if (title === INITIAL_TITLE) setTitle(BABY_INITIAL_TITLE)
+      if (introduction === INITIAL_INTRODUCTION || introduction === VOTE_INTRODUCTION) {
+        setIntroduction(BABY_INITIAL_INTRODUCTION)
+      }
+      if (topicPrompt === INITIAL_TOPIC_PROMPT || topicPrompt === VOTE_TOPIC_PROMPT) {
+        setTopicPrompt(BABY_INITIAL_TOPIC_PROMPT)
+      }
+      if (consultationPeriod === INITIAL_CONSULTATION_PERIOD) {
+        setConsultationPeriod(BABY_INITIAL_CONSULTATION_PERIOD)
+      }
       return
     }
-    if (introduction === VOTE_INTRODUCTION) setIntroduction(INITIAL_INTRODUCTION)
-    if (topicPrompt === VOTE_TOPIC_PROMPT) setTopicPrompt(INITIAL_TOPIC_PROMPT)
+    if (title === BABY_INITIAL_TITLE) setTitle(INITIAL_TITLE)
+    if (consultationPeriod === BABY_INITIAL_CONSULTATION_PERIOD) {
+      setConsultationPeriod(INITIAL_CONSULTATION_PERIOD)
+    }
+    if (isVoteMode(nextMode)) {
+      if (introduction === INITIAL_INTRODUCTION || introduction === BABY_INITIAL_INTRODUCTION) {
+        setIntroduction(VOTE_INTRODUCTION)
+      }
+      if (topicPrompt === INITIAL_TOPIC_PROMPT || topicPrompt === BABY_INITIAL_TOPIC_PROMPT) {
+        setTopicPrompt(VOTE_TOPIC_PROMPT)
+      }
+      return
+    }
+    if (introduction === VOTE_INTRODUCTION || introduction === BABY_INITIAL_INTRODUCTION) {
+      setIntroduction(INITIAL_INTRODUCTION)
+    }
+    if (topicPrompt === VOTE_TOPIC_PROMPT || topicPrompt === BABY_INITIAL_TOPIC_PROMPT) {
+      setTopicPrompt(INITIAL_TOPIC_PROMPT)
+    }
   }
 
   const updateVoteOption = (index, key, value) => {
@@ -511,6 +697,8 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
         })
         : []
 
+      const babyFields = isBabyMode(mode) ? { giftLimits, pixKey, pixName } : {}
+
       if (editingFormId) {
         await updateListeningForm(editingFormId, {
           title,
@@ -520,6 +708,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
           mode,
           maxTitleSelections,
           ...(optionsLocked ? {} : { options }),
+          ...babyFields,
         })
       } else {
         const created = await createListeningForm({
@@ -531,6 +720,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
           mode,
           maxTitleSelections,
           options,
+          ...babyFields,
         })
         setSelectedId(created.id)
       }
@@ -724,7 +914,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                   aria-pressed={form.id === selectedId}
                 >
                   <span className={`voice-status${form.status === 'open' ? ' is-open' : ''}`}>
-                    {form.status === 'open' ? 'Recebendo ideias' : 'Encerrada'}
+                    {getFormStatusLabel(form)}
                   </span>
                   <strong>{form.title}</strong>
                   <span>{form.mode === 'vote'
@@ -792,11 +982,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                     <span className="voice-status voice-status--role">{form.role === 'editor' ? 'Editor' : 'Leitor'}</span>
                   </span>
                   <strong>{form.title}</strong>
-                  <span>{form.mode === 'vote'
-                    ? `Votação com temas · ${form.options?.length ?? 0} temas`
-                    : form.mode === 'vote_simple'
-                      ? `Votação simples · ${form.options?.length ?? 0} opções`
-                    : `Ideias abertas · ${form.schoolIds?.length ?? 0} unidades`}</span>
+                  <span>{getFormModeSummary(form)}</span>
                 </button>
                 <div className="voice-admin-card__actions">
                   {form.role === 'editor' && (
@@ -833,18 +1019,22 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
               <>
                 <div className="voice-results-heading">
                   <div>
-                    <p className="fala-eyebrow">{selectedForm.mode === 'vote' || selectedForm.mode === 'vote_simple'
-                      ? 'APURAÇÃO DA VOTAÇÃO'
-                      : 'MURAL DE CONTRIBUIÇÕES'}</p>
+                    <p className="fala-eyebrow">{selectedForm.mode === 'baby_shower'
+                      ? 'LISTA DE PRESENTES'
+                      : selectedForm.mode === 'vote' || selectedForm.mode === 'vote_simple'
+                        ? 'APURAÇÃO DA VOTAÇÃO'
+                        : 'MURAL DE CONTRIBUIÇÕES'}</p>
                     <h2>{selectedForm.title}</h2>
                     <p>
                       {resultsPending ? (
                         <span className="voice-skeleton voice-skeleton--count" />
                       ) : (
                         <>
-                          {selectedForm.mode === 'vote' || selectedForm.mode === 'vote_simple'
-                            ? `${totalVotes} ${totalVotes === 1 ? 'voto registrado' : 'votos registrados'}`
-                            : `${entrySummary.total} ${entrySummary.total === 1 ? 'ideia recebida' : 'ideias recebidas'}`}
+                          {selectedForm.mode === 'baby_shower'
+                            ? `${entrySummary.total} ${entrySummary.total === 1 ? 'presente reservado' : 'presentes reservados'}${entrySummary.pixCount ? ` · ${entrySummary.pixCount} via Pix` : ''}`
+                            : selectedForm.mode === 'vote' || selectedForm.mode === 'vote_simple'
+                              ? `${totalVotes} ${totalVotes === 1 ? 'voto registrado' : 'votos registrados'}`
+                              : `${entrySummary.total} ${entrySummary.total === 1 ? 'ideia recebida' : 'ideias recebidas'}`}
                           {(entriesLoading || summaryLoading) && (
                             <span className="voice-refresh-note"> · atualizando…</span>
                           )}
@@ -900,6 +1090,20 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                       <span className="voice-skeleton voice-skeleton--card" />
                     </div>
                   </div>
+                ) : selectedForm.mode === 'baby_shower' ? (
+                  <BabyShowerResults
+                    form={selectedForm}
+                    summary={entrySummary}
+                    entries={entries}
+                    entriesPage={entriesPage}
+                    entriesLoading={entriesLoading}
+                    filteredEntryTotal={filteredEntryTotal}
+                    entriesHasMore={entriesHasMore}
+                    onPreviousPage={goToPreviousEntriesPage}
+                    onNextPage={goToNextEntriesPage}
+                    onCopyLink={() => copyLink(selectedForm.id)}
+                    copied={copiedId === selectedForm.id}
+                  />
                 ) : selectedForm.mode === 'vote' || selectedForm.mode === 'vote_simple' ? (
                   <>
                     {totalVotes > 0 && (
@@ -1072,6 +1276,179 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                             <p>{filteredEntryTotal} {filteredEntryTotal === 1 ? 'participante corresponde' : 'participantes correspondem'} aos filtros.</p>
                           </div>
                         </div>
+                        <div className="vote-institutions">
+                          <div className="vote-institutions__heading">
+                            <div>
+                              <p className="fala-eyebrow">MAPA DAS UNIDADES</p>
+                              <h4>Participação por instituição</h4>
+                            </div>
+                            <div className="vote-institutions__tools">
+                              <label className="voice-field vote-institutions__search">
+                                <span>Buscar instituição ou município</span>
+                                <input
+                                  type="search"
+                                  value={institutionQuery}
+                                  onChange={(event) => {
+                                    setInstitutionQuery(event.target.value)
+                                    setInstitutionsExpanded(false)
+                                  }}
+                                  placeholder="Ex.: Valença, CEEP, 1178296"
+                                />
+                              </label>
+                              <label className="voice-field vote-institutions__order">
+                                <span>Ordenar por</span>
+                                <select
+                                  value={institutionSort}
+                                  onChange={(event) => setInstitutionSort(event.target.value)}
+                                >
+                                  <option value="votes">Mais participantes</option>
+                                  <option value="name">Nome da instituição</option>
+                                  <option value="municipality">Município</option>
+                                </select>
+                              </label>
+                            </div>
+                          </div>
+                          {institutionStatsError ? (
+                            <p className="fala-error" role="alert">{institutionStatsError}</p>
+                          ) : institutionStatsLoading ? (
+                            <div
+                              className="vote-institutions__skeleton"
+                              role="status"
+                              aria-label="Carregando a participação por instituição"
+                            >
+                              <div className="vote-institutions__stats">
+                                <span className="voice-skeleton voice-skeleton--card" />
+                                <span className="voice-skeleton voice-skeleton--card" />
+                                <span className="voice-skeleton voice-skeleton--card" />
+                              </div>
+                              <span className="voice-skeleton voice-skeleton--bar" />
+                              <span className="voice-skeleton voice-skeleton--bar voice-skeleton--bar--long" />
+                              <span className="voice-skeleton voice-skeleton--bar voice-skeleton--bar--short" />
+                              <span className="voice-skeleton voice-skeleton--bar" />
+                            </div>
+                          ) : (
+                            <>
+                              <div className="vote-institutions__stats">
+                                <div className="vote-institutions__stat">
+                                  <strong>{institutionStats.represented}</strong>
+                                  <span>
+                                    {institutionStats.represented === 1
+                                      ? 'instituição representada'
+                                      : 'instituições representadas'}
+                                  </span>
+                                  <small>de {institutionStats.networkTotal} unidades da rede</small>
+                                  <div className="vote-institutions__gauge" aria-hidden="true">
+                                    <span style={{
+                                      width: `${institutionStats.networkTotal
+                                        ? Math.round((institutionStats.represented / institutionStats.networkTotal) * 100)
+                                        : 0}%`,
+                                    }} />
+                                  </div>
+                                </div>
+                                <div className="vote-institutions__stat">
+                                  <strong>{institutionStats.municipalities}</strong>
+                                  <span>
+                                    {institutionStats.municipalities === 1
+                                      ? 'município alcançado'
+                                      : 'municípios alcançados'}
+                                  </span>
+                                  <small>presença da escuta em todo o estado</small>
+                                </div>
+                                <div className="vote-institutions__stat">
+                                  <strong>{institutionStats.withoutUnit}</strong>
+                                  <span>
+                                    {institutionStats.withoutUnit === 1
+                                      ? 'voto sem unidade informada'
+                                      : 'votos sem unidade informada'}
+                                  </span>
+                                  <small>participantes que não indicaram a escola</small>
+                                </div>
+                              </div>
+                              {institutionsView.length ? (
+                                <>
+                                  <ol className="vote-institutions__list">
+                                    {(institutionsExpanded
+                                      ? institutionsView
+                                      : institutionsView.slice(0, INSTITUTIONS_PREVIEW)
+                                    ).map((row, index) => {
+                                      const percentage = institutionsMax
+                                        ? Math.round((row.count / institutionsMax) * 100)
+                                        : 0
+                                      const otherThemeWord = selectedForm.mode === 'vote'
+                                        ? 'eixo'
+                                        : 'opção'
+                                      return (
+                                        <li
+                                          className="vote-institution"
+                                          key={row.schoolId || 'sem-unidade'}
+                                        >
+                                          <span className="vote-institution__rank">
+                                            {String(index + 1).padStart(2, '0')}
+                                          </span>
+                                          <div className="vote-institution__identity">
+                                            <strong>{row.displayLabel}</strong>
+                                            <span>{row.school
+                                              ? `${row.school.municipality} · SEC ${row.school.codSec}`
+                                              : 'o participante não indicou a unidade'}</span>
+                                          </div>
+                                          <div className="vote-institution__meter">
+                                            <div
+                                              className="vote-institution__track"
+                                              aria-label={`${row.count} ${row.count === 1 ? 'participante' : 'participantes'} desta instituição`}
+                                            >
+                                              <span style={{ width: `${percentage}%` }} />
+                                            </div>
+                                            <strong>{row.count}</strong>
+                                          </div>
+                                          <div className="vote-institution__theme">
+                                            {row.topTheme && (
+                                              <>
+                                                <span
+                                                  className="vote-institution__dot"
+                                                  style={{
+                                                    backgroundColor: OCCUPATION_COLORS[
+                                                      row.topTheme.choiceIndex % OCCUPATION_COLORS.length
+                                                    ],
+                                                  }}
+                                                  aria-hidden="true"
+                                                />
+                                                <span>{row.topThemeLabel}</span>
+                                                {row.otherThemes > 0 && (
+                                                  <small>
+                                                    +{row.otherThemes} {row.otherThemes === 1
+                                                      ? otherThemeWord
+                                                      : `${otherThemeWord}s`}
+                                                  </small>
+                                                )}
+                                              </>
+                                            )}
+                                          </div>
+                                        </li>
+                                      )
+                                    })}
+                                  </ol>
+                                  {institutionsView.length > INSTITUTIONS_PREVIEW && (
+                                    <div className="vote-institutions__more">
+                                      <button
+                                        type="button"
+                                        className="fala-button fala-button--secondary"
+                                        onClick={() => setInstitutionsExpanded((current) => !current)}
+                                      >
+                                        {institutionsExpanded
+                                          ? 'Mostrar menos'
+                                          : `Mostrar todas as ${institutionsView.length} instituições`}
+                                      </button>
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <p className="voice-results-empty">
+                                  Nenhuma instituição corresponde à busca.
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
                         {!entries.length ? (
                           <p className="voice-results-empty">Nenhum participante corresponde aos filtros selecionados.</p>
                         ) : (
@@ -1231,7 +1608,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
           <p className="voice-create-form__intro">
             {editingFormId
               ? 'Atualize as informações da escuta. As respostas e o link público serão mantidos.'
-              : 'Cada link abre uma página pública própria. Escolha entre reunir propostas abertas ou consultar a preferência por meio de uma votação.'}
+              : 'Cada link abre uma página pública própria. Escolha entre reunir propostas abertas, consultar preferências por votação ou organizar uma lista de presentes para um chá de fraldas.'}
           </p>
           {!editingFormId && (
             <fieldset className="voice-mode-picker">
@@ -1251,6 +1628,11 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
                 <strong>Votação com tema e propostas</strong>
                 <span>Um tema e várias propostas para priorizar.</span>
               </button>
+              <button type="button" className={mode === 'baby_shower' ? 'is-selected' : ''} aria-pressed={mode === 'baby_shower'} onClick={() => chooseMode('baby_shower')}>
+                <Baby size={18} />
+                <strong>Chá de fraldas</strong>
+                <span>Lista de presentes com estoque e opção de Pix.</span>
+              </button>
             </fieldset>
           )}
           <label className="voice-field">
@@ -1267,7 +1649,7 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
             />
           </label>
           <label className="voice-field">
-            <span>{isVoteMode(mode) ? 'Pergunta da votação' : 'Pergunta principal'} <b>obrigatória</b></span>
+            <span>{isBabyMode(mode) ? 'Frase de chamada' : isVoteMode(mode) ? 'Pergunta da votação' : 'Pergunta principal'} <b>obrigatória</b></span>
             <input
               value={topicPrompt}
               onChange={(event) => setTopicPrompt(event.target.value)}
@@ -1428,11 +1810,71 @@ export default function ListeningDashboard({ onBack, onTemplates, onLogout }) {
               </ul>
             </div>
           )}
-          <div className="voice-school-catalog">
-            <p className="fala-eyebrow">CATÁLOGO DAS UNIDADES EM ATIVIDADE</p>
-            <strong>{SCHOOL_UNITS.length.toLocaleString('pt-BR')} unidades escolares</strong>
-            <span>Na página pública, a busca aceita nome da unidade, código SEC ou código MEC/INEP.</span>
-          </div>
+          {isBabyMode(mode) && (
+            <section className="voice-vote-editor voice-baby-editor" aria-label="Configuração do chá de fraldas">
+              <div className="voice-vote-editor__heading">
+                <div>
+                  <span>FRALDAS E PIX</span>
+                  <p>Defina o estoque de cada tamanho. As quantidades são compartilhadas entre Huggies e Pampers.</p>
+                </div>
+                <span>{editingGiftTotal} fraldas</span>
+              </div>
+              <div className="voice-baby-editor__limits">
+                {BABY_SHOWER_SIZES.map((sizeOption) => {
+                  const reserved = editingGiftCounts[sizeOption.id] ?? 0
+                  return (
+                    <label className="voice-field" key={sizeOption.id}>
+                      <span>
+                        Tamanho {sizeOption.label}
+                        <b>{reserved ? `${reserved} já reservada${reserved === 1 ? '' : 's'}` : 'estoque'}</b>
+                      </span>
+                      <input
+                        type="number"
+                        min={reserved}
+                        max={MAX_BABY_SHOWER_LIMIT}
+                        step={1}
+                        required
+                        value={giftLimits[sizeOption.id]}
+                        onChange={(event) => setGiftLimits((current) => ({
+                          ...current,
+                          [sizeOption.id]: event.target.value,
+                        }))}
+                      />
+                      <small>{sizeOption.name} · {sizeOption.hint}</small>
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="voice-baby-editor__pix">
+                <label className="voice-field">
+                  <span>Chave Pix</span>
+                  <input
+                    value={pixKey}
+                    onChange={(event) => setPixKey(event.target.value)}
+                    maxLength={180}
+                    placeholder="CPF, e-mail, telefone ou chave aleatória"
+                  />
+                  <small>A opção “Enviar um Pix” só aparece para o público quando esta chave é preenchida.</small>
+                </label>
+                <label className="voice-field">
+                  <span>Nome do recebedor</span>
+                  <input
+                    value={pixName}
+                    onChange={(event) => setPixName(event.target.value)}
+                    maxLength={80}
+                    placeholder="Nome de quem recebe o Pix"
+                  />
+                </label>
+              </div>
+            </section>
+          )}
+          {!isBabyMode(mode) && (
+            <div className="voice-school-catalog">
+              <p className="fala-eyebrow">CATÁLOGO DAS UNIDADES EM ATIVIDADE</p>
+              <strong>{SCHOOL_UNITS.length.toLocaleString('pt-BR')} unidades escolares</strong>
+              <span>Na página pública, a busca aceita nome da unidade, código SEC ou código MEC/INEP.</span>
+            </div>
+          )}
           {actionError && <p className="fala-error" role="alert">{actionError}</p>}
           <div className="mt-6 flex justify-end gap-3">
             <button type="button" className="fala-button fala-button--secondary" disabled={saving} onClick={() => {

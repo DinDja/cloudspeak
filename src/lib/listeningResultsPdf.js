@@ -1,4 +1,10 @@
 import SCHOOL_UNITS from '../data/schoolUnits.json'
+import {
+  BABY_SHOWER_MODE,
+  getGiftAvailability,
+  getGiftBrand,
+  getGiftSize,
+} from './babyShower'
 import { getAllListeningEntries, getListeningEntrySummary } from './firebaseListening'
 
 const PAGE_WIDTH = 210
@@ -94,7 +100,7 @@ const drawRunningHeader = (pdf, form) => {
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(8)
   pdf.setTextColor(82, 74, 94)
-  pdf.text('RESULTADOS DA ESCUTA', MARGIN, 10)
+  pdf.text(form.mode === BABY_SHOWER_MODE ? 'LISTA DE PRESENTES' : 'RESULTADOS DA ESCUTA', MARGIN, 10)
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(8)
   pdf.setTextColor(80, 80, 80)
@@ -130,6 +136,7 @@ export const downloadListeningResultsPdf = async (form) => {
 
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   const isVote = form.mode === 'vote' || form.mode === 'vote_simple'
+  const isBaby = form.mode === BABY_SHOWER_MODE
   const generatedAt = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'long',
     timeStyle: 'short',
@@ -154,7 +161,7 @@ export const downloadListeningResultsPdf = async (form) => {
   pdf.setTextColor(74, 48, 102)
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(9)
-  pdf.text('RELATÓRIO INSTITUCIONAL · RESULTADOS DA ESCUTA', MARGIN, 40)
+  pdf.text(isBaby ? 'RELATÓRIO · LISTA DE PRESENTES' : 'RELATÓRIO INSTITUCIONAL · RESULTADOS DA ESCUTA', MARGIN, 40)
   pdf.setTextColor(30, 29, 32)
   pdf.setFontSize(17)
   const titleLines = pdf.splitTextToSize(cleanText(form.title), CONTENT_WIDTH)
@@ -170,14 +177,20 @@ export const downloadListeningResultsPdf = async (form) => {
     ? 'Votação por tema e título'
     : form.mode === 'vote_simple'
       ? 'Votação simples'
-      : 'Ideias abertas'
-  pdf.text(`Formato: ${modeLabel}  ·  ${summary.total} ${isVote ? 'voto(s)' : 'contribuição(ões)'}`, MARGIN, cursorY)
+      : isBaby
+        ? 'Chá de fraldas · lista de presentes'
+        : 'Ideias abertas'
+  pdf.text(
+    `Formato: ${modeLabel}  ·  ${summary.total} ${isBaby ? 'reserva(s)' : isVote ? 'voto(s)' : 'contribuição(ões)'}`,
+    MARGIN,
+    cursorY,
+  )
   cursorY += 7
 
   if (form.topicPrompt) {
     pdf.setTextColor(35, 34, 38)
     pdf.setFont('helvetica', 'bold')
-    pdf.text('Pergunta orientadora', MARGIN, cursorY)
+    pdf.text(isBaby ? 'Mensagem de convite' : 'Pergunta orientadora', MARGIN, cursorY)
     cursorY += 4.5
     pdf.setFont('helvetica', 'normal')
     const questionLines = pdf.splitTextToSize(cleanText(form.topicPrompt), CONTENT_WIDTH)
@@ -253,7 +266,97 @@ export const downloadListeningResultsPdf = async (form) => {
     cursorY = pdf.lastAutoTable.finalY + 2
   }
 
-  if (isVote) {
+  if (isBaby) {
+    const availability = getGiftAvailability(form.giftCounts, form.giftLimits)
+    const giftBrandCounts = summary.giftBrandCounts ?? {}
+    const pixCount = summary.pixCount ?? 0
+    const totalReserved = availability.reduce((total, item) => total + item.reserved, 0)
+    const totalLimit = availability.reduce((total, item) => total + item.limit, 0)
+    const totalRemaining = availability.reduce((total, item) => total + item.remaining, 0)
+
+    addSection('Resumo da lista de presentes')
+    addTable(
+      ['Indicador', 'Resultado'],
+      [
+        ['Reservas registradas', `${summary.total} (${pixCount} via Pix · ${summary.total - pixCount} fralda(s))`],
+        ['Fraldas reservadas', `${totalReserved} de ${totalLimit} disponíveis`],
+        ['Fraldas restantes', String(totalRemaining)],
+        ...(form.pixKey
+          ? [['Chave Pix', `${form.pixKey}${form.pixName ? ` · ${form.pixName}` : ''}`]]
+          : []),
+      ],
+      { 0: { cellWidth: 48, fontStyle: 'bold' } },
+      [0, 1],
+    )
+
+    addSection('Disponibilidade por tamanho')
+    addTable(
+      ['Tamanho', 'Faixa', 'Huggies', 'Pampers', 'Reservadas', 'Disponíveis'],
+      availability.map((item) => [
+        `${item.label} · ${item.name}`,
+        item.hint,
+        String(giftBrandCounts[item.id]?.Huggies ?? 0),
+        String(giftBrandCounts[item.id]?.Pampers ?? 0),
+        `${item.reserved} de ${item.limit}`,
+        item.isFull ? 'Esgotado' : String(item.remaining),
+      ]),
+      {
+        0: { cellWidth: 35 },
+        1: { cellWidth: 26 },
+        2: { cellWidth: 20, halign: 'right' },
+        3: { cellWidth: 20, halign: 'right' },
+        4: { cellWidth: 28, halign: 'right' },
+        5: { cellWidth: 27, halign: 'right' },
+      },
+    )
+
+    if (entries.length) {
+      const sectorMap = new Map()
+      entries.forEach((entry) => {
+        const sector = cleanText(entry.sector, 'Não informado')
+        sectorMap.set(sector, (sectorMap.get(sector) ?? 0) + 1)
+      })
+      const sectors = [...sectorMap.entries()].sort((left, right) => right[1] - left[1])
+      addSection('Reservas por setor')
+      addTable(
+        ['Setor', 'Reservas', '% do total'],
+        sectors.map(([sector, count]) => [
+          sector,
+          String(count),
+          formatPercentage(count, summary.total),
+        ]),
+        {
+          1: { cellWidth: 26, halign: 'right' },
+          2: { cellWidth: 24, halign: 'right' },
+        },
+      )
+
+      addSection('Presentes reservados')
+      addTable(
+        ['Participante', 'Setor', 'Presente', 'Reservado em'],
+        entries.map((entry) => {
+          const brand = getGiftBrand(entry.brand)
+          const size = getGiftSize(entry.size)
+          return [
+            cleanText(entry.name),
+            cleanText(entry.sector),
+            entry.giftType === 'pix'
+              ? 'Contribuição via Pix'
+              : `${brand?.name ?? cleanText(entry.brand)} · ${size ? `Tamanho ${size.label} (${size.name})` : cleanText(entry.size)}`,
+            formatDateTime(entry.createdAt),
+          ]
+        }),
+        {
+          0: { cellWidth: 38 },
+          1: { cellWidth: 42 },
+          3: { cellWidth: 31 },
+        },
+      )
+    } else {
+      addSection('Presentes reservados')
+      addTable(['Resultado'], [['Nenhuma reserva foi registrada nesta lista de presentes.']])
+    }
+  } else if (isVote) {
     const rankedOptions = (summary.optionCounts ?? [])
       .map((option, index) => ({ ...option, index }))
       .sort((left, right) => right.count - left.count)

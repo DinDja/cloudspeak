@@ -8,6 +8,7 @@ import {
   MAX_VOTE_TITLE_SELECTION_LIMIT,
 } from '../lib/constants'
 import { getListeningForm, getSubmittedVoterName, submitListeningEntry } from '../lib/firebaseListening'
+import BabyShowerFormView from './BabyShowerFormView'
 
 const normalizeSearch = (value) => String(value ?? '')
   .normalize('NFD')
@@ -15,6 +16,7 @@ const normalizeSearch = (value) => String(value ?? '')
   .toLocaleLowerCase('pt-BR')
 const isVoteFormMode = (mode) => mode === 'vote' || mode === 'vote_simple'
 const getFormModeLabel = (mode) => {
+  if (mode === 'baby_shower') return 'CHÁ DE FRALDA'
   if (mode === 'vote_simple') return 'VOTAÇÃO SIMPLES'
   if (mode === 'vote') return 'VOTAÇÃO ABERTA'
   return 'ESCUTA ABERTA'
@@ -196,6 +198,11 @@ export default function ListeningFormView({ formId, onBack }) {
     } finally {
       setSending(false)
     }
+  }
+
+  // O chá de fraldas tem uma experiência própria de escolha de presente.
+  if (!loading && !loadError && form?.mode === 'baby_shower') {
+    return <BabyShowerFormView formId={formId} onBack={onBack} initialForm={form} />
   }
 
   return (
