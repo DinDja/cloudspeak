@@ -106,20 +106,20 @@ export default function AttendanceVerificationView({ reportId, onBack }) {
           <>
             <section className="verification-editorial__intro" aria-labelledby="verification-title">
               <div>
-                <p className="verification-editorial__eyebrow">FALA SEC / VALIDAÇÃO DE DOCUMENTO</p>
+                <p className="verification-editorial__eyebrow">MARTIM / VALIDAÇÃO DE DOCUMENTO</p>
                 <h1 id="verification-title">
                   Lista de presença <span>verificável.</span>
                 </h1>
                 <p className="verification-editorial__intro-text">
                   Este endereço é o registro público de origem da lista. O certificado abaixo foi localizado e está
-                  selado no Fala SEC.
+                  selado no Martim.
                 </p>
               </div>
               <div className="verification-editorial__result">
                 <CheckCircle2 size={21} />
                 <div>
                   <strong>Registro localizado</strong>
-                  <span>Emitido pelo Fala SEC</span>
+                  <span>Emitido pelo Martim</span>
                 </div>
               </div>
             </section>
@@ -159,7 +159,7 @@ export default function AttendanceVerificationView({ reportId, onBack }) {
                   <Fact label="Presenças confirmadas" value={String(report.participantCount ?? 0)} />
                   <Fact label="Registro criado" value={formatTimestamp(report.createdAt)} />
                   <Fact label="Registro selado" value={formatTimestamp(report.sealedAt)} />
-                  <Fact label="Fonte" value="Fala SEC" />
+                  <Fact label="Fonte" value="Martim" />
                 </dl>
                 <details className="verification-record__hash">
                   <summary>
@@ -211,7 +211,7 @@ export default function AttendanceVerificationView({ reportId, onBack }) {
                 </div>
               </div>
               <div className="verification-audit__list">
-                <AuditLine title="Origem" text="O certificado existe na base pública do Fala SEC." />
+                <AuditLine title="Origem" text="O certificado existe na base pública do Martim." />
                 <AuditLine title="Integridade do registro" text="A emissão está selada e não pode ser reaberta ou alterada." />
                 <AuditLine title="Integridade do arquivo" text="O PDF original pode ser comparado pelo hash do certificado." />
               </div>
@@ -219,7 +219,7 @@ export default function AttendanceVerificationView({ reportId, onBack }) {
 
             <footer className="verification-editorial__footer">
               <Hash size={14} />
-              <span>Os dados técnicos desta página permitem a auditoria do documento. Fala SEC · Secretaria da Educação do Estado da Bahia.</span>
+              <span>Os dados técnicos desta página permitem a auditoria do documento. Martim · Secretaria da Educação do Estado da Bahia.</span>
             </footer>
           </>
         )}

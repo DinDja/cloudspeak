@@ -60,7 +60,7 @@ export default function SlideThumbnail({
           <SlideWatermark slide={slide} />
           <div className="slide-print__inner relative z-10">
         <div className="slide-print__top">
-          <span>{isAvancaPresentation ? 'Avança + Bahia' : 'Fala SEC'}</span>
+          <span>{isAvancaPresentation ? 'Avança + Bahia' : 'Martim'}</span>
           <span>{SLIDE_TYPES[slide?.type]?.label || 'Apresentação'}</span>
         </div>
         <p className="slide-print__question">{slide?.question || 'Escreva sua pergunta'}</p>

@@ -24,7 +24,7 @@ export default function AuthLayout({ title, subtitle, onBack, children, footer }
         </section>
       </main>
       <footer className="public-footer">
-        <span>Fala SEC / Acesso institucional</span>
+        <span>Martim / Acesso institucional</span>
         <img src="/brasao-bahia.png" alt="" className="h-12" />
       </footer>
     </div>

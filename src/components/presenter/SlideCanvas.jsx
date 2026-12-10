@@ -20,7 +20,7 @@ export default function SlideCanvas({ slide, index, total, slides = [], mode = '
     return (
       <div className={`phone-preview relative ${getSlideStyleClass(slide)}`} style={getSlideThemeVars(slide)}>
         <SlideWatermark slide={slide} hidden />
-        <p>Fala SEC / Prévia do público</p>
+        <p>Martim / Prévia do público</p>
         <h2>{slide.question || 'Sua pergunta'}</h2>
         {slide.type === 'multiple_choice' &&
           (slide.options || []).map((option, i) => (

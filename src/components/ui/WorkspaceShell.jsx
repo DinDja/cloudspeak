@@ -52,7 +52,7 @@ export default function WorkspaceShell({
           </div>
           <span>Estúdio / {active === 'templates' ? 'Modelos' : active === 'listening' ? 'Escutas' : 'Apresentações'}</span>
           <div className="workspace-account">
-            <span title={email}>{name || 'Fala SEC'}</span>
+            <span title={email}>{name || 'Martim'}</span>
             {onLogout && (
               <button type="button" onClick={onLogout} aria-label="Sair da conta" title="Sair da conta">
                 <LogOut size={16} />

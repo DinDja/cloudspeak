@@ -2,17 +2,17 @@ export default function Logo({ size = 'md', withWordmark = true, className = '',
   return (
     <span
       className={`fala-logo fala-logo--${size} ${onDark ? 'fala-logo--light' : ''} ${className}`}
-      aria-label="Fala SEC"
+      aria-label="Martim"
     >
       <span className="fala-logo__word" aria-hidden="true">
-        {withWordmark ? 'fala' : 'f'}
+        {withWordmark ? 'Martim' : 'M'}
         <span>.</span>
       </span>
       {withWordmark && (
         <span className="fala-logo__caption">
-          SEC
+          CHÁ DE
           <br />
-          BAHIA
+          FRALDAS
         </span>
       )}
     </span>

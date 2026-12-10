@@ -222,7 +222,7 @@ const drawVerificationCard = (pdf, writer, { reportId, verificationUrl, listHash
   pdf.setTextColor(29, 78, 58)
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(8.5)
-  pdf.text('VERIFICAÇÃO DIGITAL - FALA SEC', textX, cardY + 8)
+  pdf.text('VERIFICAÇÃO DIGITAL - MARTIM', textX, cardY + 8)
 
   let textY = cardY + 15
   const writeCardText = (value, font, fontSize, lineHeight, after = 0) => {
@@ -268,7 +268,7 @@ const drawFooter = (pdf, pageNumber) => {
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   pdf.setTextColor(105, 110, 108)
-  pdf.text('Registro eletrônico do evento · Fala SEC / Secretaria da Educação', MARGIN_LEFT, PAGE_HEIGHT - 9)
+  pdf.text('Registro eletrônico do evento · Martim / Secretaria da Educação', MARGIN_LEFT, PAGE_HEIGHT - 9)
   pdf.setTextColor(0, 0, 0)
   pdf.setFontSize(10)
   pdf.text(String(pageNumber), PAGE_WIDTH - MARGIN_RIGHT, 20, { align: 'right' })
@@ -516,7 +516,7 @@ export const createAttendancePdf = async ({ session, participants = [], authorNa
   }
 
   writer.paragraph(
-    `Lista gerada pelo Fala SEC${text(authorName) ? ` para ${text(authorName)}` : ''}. A conferência e a assinatura do documento permanecem sob responsabilidade da organização do evento.`,
+    `Lista gerada pelo Martim${text(authorName) ? ` para ${text(authorName)}` : ''}. A conferência e a assinatura do documento permanecem sob responsabilidade da organização do evento.`,
     { size: 8 },
   )
 

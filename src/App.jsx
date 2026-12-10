@@ -472,7 +472,7 @@ export default function App() {
     view = 'verify'
   }
 
-  if (view === 'loading') return <FullPageLoader label="Carregando Fala SEC..." />
+  if (view === 'loading') return <FullPageLoader label="Carregando Martim..." />
 
   if (view === 'public') {
     return (
